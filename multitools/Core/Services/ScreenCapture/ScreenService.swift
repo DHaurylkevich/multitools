@@ -6,7 +6,7 @@ enum ScreenCaptureDefaults {
 }
 
 @MainActor
-final class ScreenService: ScreenCapturing {
+final class ScreenService{
     private let selector = RegionSelector()
 
     func captureInteractive() async throws -> CGImage {

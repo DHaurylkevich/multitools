@@ -1,6 +1,6 @@
 import Foundation
 
-struct TextService: Translating, Explaining, GrammarChecking {
+struct AIService{
     private let aiProvider: any AIProviding
 
     init(aiProvider: any AIProviding) {
@@ -56,13 +56,13 @@ struct TextService: Translating, Explaining, GrammarChecking {
     private func validate(_ text: String) throws -> String {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
-            throw TextServiceError.emptyText
+            throw AIServiceError.emptyText
         }
         return trimmed
     }
 }
 
-enum TextServiceError: LocalizedError {
+enum AIServiceError: LocalizedError {
     case emptyText
 
     var errorDescription: String? {

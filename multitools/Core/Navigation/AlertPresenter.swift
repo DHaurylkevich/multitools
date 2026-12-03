@@ -1,12 +1,7 @@
 import AppKit
 
 @MainActor
-protocol AlertPresenting: AnyObject {
-    func present(title: String, message: String)
-}
-
-@MainActor
-final class ModalAlertPresenter: AlertPresenting {
+final class ModalAlertPresenter {
     func present(title: String, message: String) {
         let alert = NSAlert()
         alert.messageText = title

@@ -7,22 +7,17 @@ struct MultitoolsApp: App {
 
     init() {
         let aiProvider = OllamaProvider()
-        let textService = TextService(aiProvider: aiProvider)
+        let aiService = AIService(aiProvider: aiProvider)
 
-        let router = ActionRouter(
-            views: FeatureViewFactory(
-                translator: textService,
-                explainer: textService,
-                grammarChecker: textService
-            ),
+        let router = MenuActionRouter(
+            aiService: aiService,
             windows: WindowCoordinator(),
             alerts: ModalAlertPresenter(),
             screenshotReader: ScreenshotTextReader(
                 screen: ScreenService(),
-                ocr: OCRService()
+                ocr: AppleVisionOCR()
             )
         )
-
         let radialController = RadialController(router: router)
 
         let hotKeyService = HotKeyService {

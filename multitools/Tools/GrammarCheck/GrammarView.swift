@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct GrammarView: View {
-    let grammarChecker: any GrammarChecking
+    let check: (String) async throws -> String
 
     @State private var inputText = ""
     @State private var correctedText: String?
@@ -51,23 +51,9 @@ struct GrammarView: View {
         defer { isChecking = false }
 
         do {
-            correctedText = try await grammarChecker.checkGrammar(inputText)
+            correctedText = try await check(inputText)
         } catch {
             errorMessage = error.localizedDescription
         }
     }
 }
-
-#if DEBUG
-
-#Preview("Grammar") {
-    GrammarView(grammarChecker: PreviewDispatcher())
-        .padding()
-}
-
-#Preview("Grammar — ошибка сервиса") {
-    GrammarView(grammarChecker: PreviewDispatcher(failing: true))
-        .padding()
-}
-
-#endif

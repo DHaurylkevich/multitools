@@ -2,12 +2,7 @@ import AppKit
 import SwiftUI
 
 @MainActor
-protocol WindowPresenting: AnyObject {
-    func present(_ window: ToolWindow, content: AnyView)
-}
-
-@MainActor
-final class WindowCoordinator: WindowPresenting {
+final class WindowCoordinator{
     private var windows: [String: NSWindow] = [:]
     private var closeObservers: [String: NSObjectProtocol] = [:]
 

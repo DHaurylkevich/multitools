@@ -1,11 +1,11 @@
 import CoreGraphics
 
 @MainActor
-final class ScreenshotTextReader: ScreenshotReading {
-    private let screen: any ScreenCapturing
+final class ScreenshotTextReader {
+    private let screen: ScreenService
     private let ocr: any TextRecognizing
 
-    init(screen: any ScreenCapturing, ocr: any TextRecognizing) {
+    init(screen: ScreenService, ocr: any TextRecognizing) {
         self.screen = screen
         self.ocr = ocr
     }

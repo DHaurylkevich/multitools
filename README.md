@@ -1,28 +1,21 @@
 # Multitools
-
-Утилита в меню-баре macOS: радиальное меню по ⌥K с инструментами — перевод текста
-и скриншота, Ask AI, проверка грамматики. Модели работают локально через Ollama.
+Утилита в меню-баре macOS для быстрых действий.
 
 ## Структура
 
 ```
 multitools/
-├── App/                  @main и единственный composition root
-├── Domain/               модели без UI: AppAction, TranslationLanguage,
-│                         доменные ошибки захвата и чтения текста со снимка
+├── App/                  
+├── Domain/               модели и протоколы (ни от кого не зависит)
 ├── Core/                 общее ядро, не зависящее от конкретного экрана
-│   ├── Actions/          узкие роли действий (ActionPorts), ActionRouter, FeatureViewFactory,
-│   │                     ScreenshotTextReader
+│   ├── Actions/          
+│   │                     
 │   ├── AI/               AIProviding, AISettings (модель, контекст, лимит ответа,
-│   │                     температура, выгрузка из памяти в UserDefaults), реализация Ollama
-│   ├── Components/       переиспользуемые SwiftUI-компоненты
-│   ├── Config/           токены оформления: RadialMenuTokens, ToolWindowTokens, FeedbackTokens,
-│   │                     PanelTokens, атрибуты действий (иконка/заголовок)
+│   │                     температура, выгрузка из памяти в UserDefaults),
+│   ├── UI
+|   ├──── Components/     переиспользуемые SwiftUI-компоненты
+│   ├── Config/           
 │   ├── Presentation/     алерты и описание окна инструмента
-│   ├── Screen/           порты ScreenCapturing/TextRecognizing, ScreenService, геометрия,
-│   │                     права на запись экрана, оверлей выделения, Vision OCR
-│   ├── System/           глобальный хоткей, промпты и валидация текста, буфер обмена
-│   └── Windows/          менеджер окон инструментов
 ├── Features/             экраны инструментов и радиальное меню
 └── PreviewSupport/       заглушки для SwiftUI-превью (DEBUG)
 ```

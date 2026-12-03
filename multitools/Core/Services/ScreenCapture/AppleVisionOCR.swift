@@ -2,13 +2,11 @@ import CoreGraphics
 import Foundation
 @preconcurrency import Vision
 
-final class OCRService: TextRecognizing, Sendable {
+final class AppleVisionOCR: TextRecognizing, Sendable {
     private static let recognitionLanguages = ["ru-RU", "en-US"]
 
     private static let textRecognitionRevision = VNRecognizeTextRequestRevision3
 
-    /// Слова одной строки текста имеют разную высоту и центр по Y,
-    /// поэтому строки группируются с допуском, а не сравниваются напрямую.
     private static let lineTolerance: CGFloat = 0.5
 
     enum OCRError: LocalizedError {

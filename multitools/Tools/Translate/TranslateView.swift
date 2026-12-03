@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct TranslateView: View {
-    let translator: any Translating
+    let translate: (String, TranslationLanguage) async throws -> String
     
     @State private var inputText: String
     @State private var result = ""
@@ -12,11 +12,11 @@ struct TranslateView: View {
     @State private var translateTask: Task<Void, Never>?
 
     init(
-        translator: any Translating,
+        translate: @escaping (String, TranslationLanguage) async throws -> String,
         initialText: String = "",
         initialLanguage: TranslationLanguage = .default
     ) {
-        self.translator = translator
+        self.translate = translate
         self._inputText = State(initialValue: initialText)
         self._selectedLanguage = State(initialValue: initialLanguage)
     }
@@ -77,7 +77,7 @@ struct TranslateView: View {
             defer { isTranslating = false }
 
             do {
-                let value = try await translator.translate(inputText, to: selectedLanguage)
+                let value = try await translate(inputText, selectedLanguage)
 
                 guard !Task.isCancelled else { return }
 
@@ -92,35 +92,3 @@ struct TranslateView: View {
         await task.value
     }
 }
-
-#if DEBUG
-#Preview("Translate — пустая форма") {
-    TranslateView(translator: PreviewDispatcher())
-        .frame(
-            width: ToolWindowTokens.defaultSize.width,
-            height: ToolWindowTokens.defaultSize.height
-        )
-}
-
-#Preview("Translate — текст распознан со снимка") {
-    TranslateView(
-        translator: PreviewDispatcher(),
-        initialText: "Hello, world!"
-    )
-    .frame(
-        width: ToolWindowTokens.defaultSize.width,
-        height: ToolWindowTokens.defaultSize.height
-    )
-}
-
-#Preview("Translate — ошибка сервиса") {
-    TranslateView(
-        translator: PreviewDispatcher(failing: true),
-        initialText: "Hello, world!"
-    )
-    .frame(
-        width: ToolWindowTokens.defaultSize.width,
-        height: ToolWindowTokens.defaultSize.height
-    )
-}
-#endif

@@ -2,12 +2,12 @@ import SwiftUI
 
 @MainActor
 final class RadialController {
-    private let router: any ActionRouting
+    private let router: MenuActionRouter
     private let rootItems: [RadialMenuItem]
     private var panel: RadialPanel?
 
     init(
-        router: any ActionRouting,
+        router: MenuActionRouter,
         rootItems: [RadialMenuItem] = RadialMenuBuilder.rootItems
     ) {
         self.router = router

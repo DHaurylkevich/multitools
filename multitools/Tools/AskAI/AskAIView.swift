@@ -28,7 +28,7 @@ private enum AskAIDesign {
 }
 
 struct AskAIView: View {
-    let explainer: any Explaining
+    let explain: (String) async throws -> String
 
     @State private var messages: [ChatMessageItem] = [
         ChatMessageItem(
@@ -186,27 +186,9 @@ struct AskAIView: View {
         defer { isProcessing = false }
 
         do {
-            messages.append(ChatMessageItem(isUser: false, text: try await explainer.explain(text)))
+            messages.append(ChatMessageItem(isUser: false, text: try await explain(text)))
         } catch {
             messages.append(ChatMessageItem(isUser: false, text: "Error: \(error.localizedDescription)"))
         }
     }
 }
-
-#if DEBUG
-#Preview("Ask AI") {
-    AskAIView(explainer: PreviewDispatcher())
-        .frame(
-            width: ToolWindowTokens.defaultSize.width,
-            height: ToolWindowTokens.defaultSize.height
-        )
-}
-
-#Preview("Ask AI — ошибка сервиса") {
-    AskAIView(explainer: PreviewDispatcher(failing: true))
-        .frame(
-            width: ToolWindowTokens.defaultSize.width,
-            height: ToolWindowTokens.defaultSize.height
-        )
-}
-#endif
