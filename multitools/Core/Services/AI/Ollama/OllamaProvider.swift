@@ -1,9 +1,11 @@
 import Foundation
 
-struct OllamaProvider: AIProviding {
+actor OllamaProvider: AIProviding {
     private let configuration: OllamaConfig
     private let settings: AISettings
     private let session: URLSession
+
+    private var preloadTask: Task<Void, Never>?
 
     init(
         configuration: OllamaConfig = OllamaConfig(),
@@ -15,69 +17,151 @@ struct OllamaProvider: AIProviding {
         self.session = session
     }
 
-    /// Загружает модель в память заранее: Ollama тратит несколько секунд на чтение модели
-    /// с диска при первом запросе, а затем только считает токены.
+    /// Загружает модель в память заранее: объединяет параллельные вызовы в один запрос.
     func preload() async {
         guard settings.keepAlive != .immediately else { return }
 
-        var request = URLRequest(url: configuration.preloadEndpoint)
-        request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.timeoutInterval = configuration.requestTimeout
+        if let preloadTask {
+            await preloadTask.value
+            return
+        }
 
-        let body = PreloadRequest(
-            model: settings.model,
-            keepAlive: settings.keepAlive.rawValue,
-            // Ollama перезагружает модель, если num_ctx в запросе отличается от загруженного,
-            // поэтому прогрев обязан совпадать с реальным запросом.
-            options: ChatOptions(
-                numCtx: settings.contextSize,
-                numPredict: settings.maxTokens,
-                temperature: settings.temperature
-            )
-        )
-        guard let encoded = try? JSONEncoder().encode(body) else { return }
-        request.httpBody = encoded
+        let task = Task {
+            _ = try? await sendLifecycleRequest(keepAlive: settings.keepAlive.rawValue)
+        }
 
-        _ = try? await session.data(for: request)
+        self.preloadTask = task
+        await task.value
+        self.preloadTask = nil
     }
 
-    func generate(systemPrompt: String, userPrompt: String) async throws -> String {
-        var request = URLRequest(url: configuration.endpoint)
-        request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.timeoutInterval = configuration.requestTimeout
+    /// Немедленно выгружает текущую модель из RAM на сервере Ollama.
+    func unload() async {
+        preloadTask?.cancel()
+        preloadTask = nil
+        try? await sendLifecycleRequest(keepAlive: "0")
+    }
 
-        let body = ChatRequest(
-            model: settings.model,
-            messages: [
-                ChatMessage(role: "system", content: systemPrompt),
-                ChatMessage(role: "user", content: userPrompt)
-            ],
-            stream: false,
-            think: false,
-            keepAlive: settings.keepAlive.rawValue,
-            options: ChatOptions(
-                numCtx: settings.contextSize,
-                numPredict: settings.maxTokens,
-                temperature: settings.temperature
-            )
-        )
-
-        request.httpBody = try JSONEncoder().encode(body)
+    func fetchAvailableModels() async throws -> [String] {
+        let url = try configuration.tagsURL(baseURL: settings.baseURL)
+        var request = URLRequest(url: url)
+        request.httpMethod = "GET"
+        request.timeoutInterval = configuration.tagsTimeout
 
         let (data, response) = try await session.data(for: request)
-
         guard let httpResponse = response as? HTTPURLResponse else {
             throw OllamaError.invalidResponse
         }
-
         guard (200..<300).contains(httpResponse.statusCode) else {
             throw OllamaError.serverError(httpResponse.statusCode)
         }
 
-        let result = try JSONDecoder().decode(ChatResponse.self, from: data)
-        return result.message.content
+        let decoded = try JSONDecoder().decode(TagsResponse.self, from: data)
+        return Array(Set(decoded.models.map(\.name))).sorted()
+    }
+
+    nonisolated func stream(systemPrompt: String, userPrompt: String) -> AsyncThrowingStream<String, Error> {
+        AsyncThrowingStream { continuation in
+            let task = Task {
+                do {
+                    let url = try configuration.chatURL(baseURL: settings.baseURL)
+                    let body = ChatRequest(
+                        model: settings.model,
+                        messages: [
+                            ChatMessage(role: "system", content: systemPrompt),
+                            ChatMessage(role: "user", content: userPrompt)
+                        ],
+                        stream: true,
+                        think: false,
+                        keepAlive: settings.keepAlive.rawValue,
+                        options: currentOptions()
+                    )
+                    let request = try makeRequest(
+                        to: url,
+                        timeout: configuration.requestTimeout,
+                        body: body
+                    )
+
+                    let (bytes, response) = try await session.bytes(for: request)
+
+                    guard let httpResponse = response as? HTTPURLResponse else {
+                        throw OllamaError.invalidResponse
+                    }
+
+                    guard (200..<300).contains(httpResponse.statusCode) else {
+                        throw OllamaError.serverError(httpResponse.statusCode)
+                    }
+
+                    let decoder = JSONDecoder()
+                    for try await line in bytes.lines {
+                        try Task.checkCancellation()
+                        guard !line.isEmpty, let data = line.data(using: .utf8) else { continue }
+
+                        let chunk = try decoder.decode(ChatStreamResponse.self, from: data)
+                        if !chunk.message.content.isEmpty {
+                            continuation.yield(chunk.message.content)
+                        }
+                        if chunk.done {
+                            break
+                        }
+                    }
+
+                    continuation.finish()
+                } catch is CancellationError {
+                    continuation.finish()
+                } catch let error as URLError where error.code == .cancelled {
+                    continuation.finish()
+                } catch {
+                    continuation.finish(throwing: error)
+                }
+            }
+
+            continuation.onTermination = { _ in
+                task.cancel()
+            }
+        }
+    }
+
+    private func sendLifecycleRequest(keepAlive: String) async throws {
+        let url = try configuration.preloadURL(baseURL: settings.baseURL)
+        let body = PreloadRequest(
+            model: settings.model,
+            keepAlive: keepAlive,
+            // Ollama перезагружает модель, если num_ctx в запросе отличается от загруженного,
+            // поэтому прогрев обязан совпадать с реальным запросом.
+            options: currentOptions()
+        )
+        let request = try makeRequest(
+            to: url,
+            timeout: configuration.preloadTimeout,
+            body: body
+        )
+        let (_, response) = try await session.data(for: request)
+        guard let httpResponse = response as? HTTPURLResponse,
+              (200..<300).contains(httpResponse.statusCode) else {
+            throw OllamaError.invalidResponse
+        }
+    }
+
+    nonisolated private func makeRequest<Body: Encodable>(
+        to url: URL,
+        timeout: TimeInterval,
+        body: Body
+    ) throws -> URLRequest {
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.timeoutInterval = timeout
+        request.httpBody = try JSONEncoder().encode(body)
+        return request
+    }
+
+    nonisolated private func currentOptions() -> ChatOptions {
+        ChatOptions(
+            numCtx: settings.contextSize,
+            numPredict: settings.maxTokens,
+            temperature: settings.temperature
+        )
     }
 }
 
@@ -124,16 +208,28 @@ private struct ChatMessage: Codable {
     let content: String
 }
 
-private struct ChatResponse: Decodable {
+private struct ChatStreamResponse: Decodable {
     let message: ChatMessage
+    let done: Bool
+}
+
+private struct TagsResponse: Decodable {
+    struct Model: Decodable {
+        let name: String
+    }
+
+    let models: [Model]
 }
 
 enum OllamaError: LocalizedError {
+    case invalidURL
     case invalidResponse
     case serverError(Int)
 
     var errorDescription: String? {
         switch self {
+        case .invalidURL:
+            return "Некорректный URL сервера Ollama."
         case .invalidResponse:
             return "Неверный ответ от локального сервера Ollama."
         case .serverError(let code):

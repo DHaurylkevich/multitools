@@ -1,5 +1,5 @@
 import CoreGraphics
 
 enum ToolWindowTokens {
-    static let defaultSize: CGSize = CGSize(width: 520, height: 560)
+    static let defaultSize = CGSize(width: 500, height: 460)
 }

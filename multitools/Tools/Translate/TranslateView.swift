@@ -1,18 +1,15 @@
 import SwiftUI
 
 struct TranslateView: View {
-    let translate: (String, TranslationLanguage) async throws -> String
-    
+    let translate: (String, TranslationLanguage) -> AsyncThrowingStream<String, Error>
+
     @State private var inputText: String
     @State private var result = ""
     @State private var selectedLanguage: TranslationLanguage
-    @State private var isTranslating = false
-    @State private var errorMessage: String?
-
-    @State private var translateTask: Task<Void, Never>?
+    @State private var request = StreamTaskController()
 
     init(
-        translate: @escaping (String, TranslationLanguage) async throws -> String,
+        translate: @escaping (String, TranslationLanguage) -> AsyncThrowingStream<String, Error>,
         initialText: String = "",
         initialLanguage: TranslationLanguage = .default
     ) {
@@ -26,69 +23,65 @@ struct TranslateView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: PanelTokens.sectionSpacing) {
             LanguageBar(language: $selectedLanguage)
                 .onChange(of: selectedLanguage) {
-                    guard !inputText.isEmpty else { return }
-                    
-                    Task {
-                        await translateText()
-                    }
+                    guard !inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+                    translateText(debounce: .milliseconds(200))
                 }
-            
+
             TextInputSection(
                 text: $inputText,
                 placeholder: "Enter text to translate...",
-                isLoading: isTranslating,
+                isLoading: request.isRunning,
                 submitHelp: "Translate (Enter)",
-                onSubmit: {
-                    Task { await translateText() }
-                }
+                onCancel: { request.cancel() },
+                onSubmit: { translateText() }
             )
-            
+
             if hasResult {
-                OutputSection(text: result)
+                OutputSection(title: "Translation", text: result)
                     .transition(.opacity.combined(with: .move(edge: .top)))
             }
-            
-            if let errorMessage {
-                Text(errorMessage)
+
+            if let errorMessage = request.errorMessage {
+                Label(errorMessage, systemImage: "exclamationmark.triangle.fill")
                     .font(.caption)
                     .foregroundStyle(.red)
-                    .padding(.horizontal, PanelTokens.contentPadding)
-                    .padding(.bottom, PanelTokens.errorBottomPadding)
                     .transition(.opacity)
             }
+
+            Spacer(minLength: 0)
         }
-        .frame(width: PanelTokens.width)
-        .background(PanelTokens.background)
+        .padding(.horizontal, PanelTokens.contentPadding)
+        .padding(.top, PanelTokens.topPadding)
+        .padding(.bottom, PanelTokens.contentPadding)
+        .frame(minWidth: PanelTokens.minWidth, maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .background(WindowBackdrop().ignoresSafeArea())
         .animation(FeedbackTokens.resultAnimation, value: hasResult)
-        .animation(FeedbackTokens.resultAnimation, value: errorMessage)
+        .animation(FeedbackTokens.resultAnimation, value: request.errorMessage)
+        .onDisappear {
+            request.cancel()
+        }
     }
 
+    private func translateText(debounce: Duration = .zero) {
+        let sourceText = inputText
+        let targetLanguage = selectedLanguage
 
-    @MainActor
-    private func translateText() async {
-        translateTask?.cancel()
-        
-        let task = Task { @MainActor in
-            isTranslating = true
-            errorMessage = nil
-            defer { isTranslating = false }
+        request.run(debounce: debounce) {
+            var hasStarted = false
+            for try await chunk in translate(sourceText, targetLanguage) {
+                if !hasStarted {
+                    result = ""
+                    hasStarted = true
+                }
+                result += chunk
+            }
 
-            do {
-                let value = try await translate(inputText, selectedLanguage)
-
-                guard !Task.isCancelled else { return }
-
-                result = value
-            } catch is CancellationError {
-                return
-            } catch {
-                errorMessage = error.localizedDescription
+            if !hasStarted {
+                result = ""
             }
         }
-        translateTask = task
-        await task.value
     }
 }

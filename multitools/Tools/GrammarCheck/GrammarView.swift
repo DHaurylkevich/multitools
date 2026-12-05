@@ -1,59 +1,69 @@
 import SwiftUI
 
 struct GrammarView: View {
-    let check: (String) async throws -> String
+    let check: (String) -> AsyncThrowingStream<String, Error>
 
     @State private var inputText = ""
-    @State private var correctedText: String?
-    @State private var isChecking = false
-    @State private var errorMessage: String?
+    @State private var correctedText = ""
+    @State private var request = StreamTaskController()
+
+    private var hasResult: Bool {
+        !correctedText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: PanelTokens.sectionSpacing) {
             TextInputSection(
                 text: $inputText,
                 placeholder: "Enter text to check...",
-                isLoading: isChecking,
+                isLoading: request.isRunning,
                 submitHelp: "Check grammar (Enter)",
-                onSubmit: {
-                    Task { await checkGrammar() }
-                }
+                onCancel: { request.cancel() },
+                onSubmit: { checkGrammar() }
             )
 
-            if let correctedText {
-                OutputSection(text: correctedText)
+            if hasResult {
+                OutputSection(title: "Corrected", text: correctedText)
                     .transition(.opacity.combined(with: .move(edge: .top)))
             }
 
-            if let errorMessage {
-                Text(errorMessage)
+            if let errorMessage = request.errorMessage {
+                Label(errorMessage, systemImage: "exclamationmark.triangle.fill")
                     .font(.caption)
                     .foregroundStyle(.red)
-                    .padding(.horizontal, PanelTokens.contentPadding)
-                    .padding(.bottom, PanelTokens.errorBottomPadding)
                     .transition(.opacity)
             }
+
+            Spacer(minLength: 0)
         }
-        .frame(width: PanelTokens.width)
-        .background(PanelTokens.background)
-        .animation(FeedbackTokens.resultAnimation, value: correctedText)
-        .animation(FeedbackTokens.resultAnimation, value: errorMessage)
+        .padding(.horizontal, PanelTokens.contentPadding)
+        .padding(.top, PanelTokens.topPadding)
+        .padding(.bottom, PanelTokens.contentPadding)
+        .frame(minWidth: PanelTokens.minWidth, maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .background(WindowBackdrop().ignoresSafeArea())
+        .animation(FeedbackTokens.resultAnimation, value: hasResult)
+        .animation(FeedbackTokens.resultAnimation, value: request.errorMessage)
+        .onDisappear {
+            request.cancel()
+        }
     }
 
-    @MainActor
-    private func checkGrammar() async {
-        guard !isChecking else { return }
+    private func checkGrammar() {
+        let sourceText = inputText
 
-        isChecking = true
-        errorMessage = nil
-        correctedText = nil
+        request.run {
+            var hasStarted = false
+            for try await chunk in check(sourceText) {
+                if !hasStarted {
+                    correctedText = ""
+                    hasStarted = true
+                }
+                correctedText += chunk
+            }
 
-        defer { isChecking = false }
-
-        do {
-            correctedText = try await check(inputText)
-        } catch {
-            errorMessage = error.localizedDescription
+            if !hasStarted {
+                correctedText = ""
+            }
         }
     }
 }

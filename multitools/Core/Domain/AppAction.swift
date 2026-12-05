@@ -7,12 +7,21 @@ enum AppAction: String, CaseIterable, Identifiable {
     
     
     var windowTitle: String {
-            switch self {
-            case .translateText, .translateScreenshot: return "Translate"
-            case .askAI: return "Ask AI"
-            case .grammar: return "Grammar & Style Check"
-            }
+        switch self {
+        case .translateText, .translateScreenshot: return "Translate"
+        case .askAI: return "Ask AI"
+        case .grammar: return "Grammar & Style Check"
         }
+    }
+
+    var menuTitle: String {
+        switch self {
+        case .translateText: return "Translate Text"
+        case .translateScreenshot: return "Screenshot"
+        case .askAI: return "Ask AI"
+        case .grammar: return "Grammar"
+        }
+    }
 
     var icon: String {
             switch self {
@@ -37,7 +46,13 @@ enum AppAction: String, CaseIterable, Identifiable {
 
 enum AppActionGroup: String, Identifiable {
     case translate
-    
+
+    var title: String {
+        switch self {
+        case .translate: return "Translate"
+        }
+    }
+
     var icon: String { "character.bubble" }
 
     var id: String { rawValue }

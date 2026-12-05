@@ -3,18 +3,20 @@ import SwiftUI
 private enum InputBarLayout {
     static let horizontalSpacing: CGFloat = 10
     static let verticalTextPadding: CGFloat = 4
-    static let contentPadding: CGFloat = 12
+    static let innerPadding: CGFloat = 12
 
-    static let buttonSize: CGFloat = 26
+    static let buttonSize: CGFloat = 28
     static let iconSize: CGFloat = 12
+    static let stopIconSize: CGFloat = 10
     static let iconScaleTransition: CGFloat = 0.7
-    static let submitIcon = "arrow.right"
+    static let submitIcon = "arrow.up"
+    static let stopIcon = "stop.fill"
 
     static let approximateLineHeight: CGFloat = 20
-    static let minLines = 1
+    static let minLines = 2
     static let maxLines = 10
 
-    static let stateAnimation: Animation = .easeInOut(duration: 0.2)
+    static let stateAnimation: Animation = .spring(response: 0.22, dampingFraction: 0.78)
     static let swapTransition: AnyTransition =
         .opacity.combined(with: .scale(scale: iconScaleTransition))
 }
@@ -25,6 +27,7 @@ struct TextInputSection: View {
     let placeholder: String
     let isLoading: Bool
     var submitHelp: String = "Submit (Enter)"
+    var onCancel: (() -> Void)? = nil
     let onSubmit: () -> Void
 
     @FocusState private var isFocused: Bool
@@ -35,6 +38,10 @@ struct TextInputSection: View {
         !isLoading && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
+    private var canCancel: Bool {
+        isLoading && onCancel != nil
+    }
+
     private var visibleHeight: CGFloat {
         let minimum = CGFloat(InputBarLayout.minLines) * InputBarLayout.approximateLineHeight
         let maximum = CGFloat(InputBarLayout.maxLines) * InputBarLayout.approximateLineHeight
@@ -42,7 +49,7 @@ struct TextInputSection: View {
     }
 
     var body: some View {
-        HStack(alignment: .top, spacing: InputBarLayout.horizontalSpacing) {
+        HStack(alignment: .bottom, spacing: InputBarLayout.horizontalSpacing) {
             ScrollView(.vertical) {
                 TextField(placeholder, text: $text, axis: .vertical)
                     .textFieldStyle(.plain)
@@ -70,24 +77,42 @@ struct TextInputSection: View {
                 fieldHeight = height
             }
 
-            submitButton
+            actionButton
         }
-        .padding(InputBarLayout.contentPadding)
+        .padding(InputBarLayout.innerPadding)
+        .background(
+            RoundedRectangle(cornerRadius: PanelTokens.cardCornerRadius, style: .continuous)
+                .fill(PanelTokens.surfaceBackground)
+        )
+        .overlay {
+            RoundedRectangle(cornerRadius: PanelTokens.cardCornerRadius, style: .continuous)
+                .strokeBorder(
+                    isFocused ? PanelTokens.focusedBorder : PanelTokens.surfaceBorder,
+                    lineWidth: isFocused ? 1.25 : 1
+                )
+        }
+        .shadow(color: .black.opacity(isFocused ? 0.08 : 0.03), radius: isFocused ? 8 : 3, y: 2)
+        .animation(.easeOut(duration: 0.16), value: isFocused)
         .task {
             isFocused = true
         }
     }
 
-    private var submitButton: some View {
-        Button(action: handleSubmit) {
+    private var actionButton: some View {
+        Button(action: handleActionButtonTap) {
             ZStack {
-                if isLoading {
+                if canCancel {
+                    Image(systemName: InputBarLayout.stopIcon)
+                        .font(.system(size: InputBarLayout.stopIconSize, weight: .bold))
+                        .foregroundStyle(.primary)
+                        .transition(InputBarLayout.swapTransition)
+                } else if isLoading {
                     ProgressView()
                         .controlSize(.small)
                         .transition(InputBarLayout.swapTransition)
                 } else {
                     Image(systemName: InputBarLayout.submitIcon)
-                        .font(.system(size: InputBarLayout.iconSize, weight: .semibold))
+                        .font(.system(size: InputBarLayout.iconSize, weight: .bold))
                         .foregroundStyle(canSubmit ? .white : .secondary)
                         .transition(InputBarLayout.swapTransition)
                 }
@@ -95,16 +120,29 @@ struct TextInputSection: View {
             .frame(width: InputBarLayout.buttonSize, height: InputBarLayout.buttonSize)
             .background(
                 Circle().fill(
-                    canSubmit ? Color.accentColor : Color.primary.opacity(0.08)
+                    canSubmit ? Color.accentColor : Color.primary.opacity(canCancel ? 0.14 : 0.08)
                 )
+            )
+            .shadow(
+                color: canSubmit ? Color.accentColor.opacity(0.30) : .clear,
+                radius: 5,
+                y: 2
             )
             .animation(InputBarLayout.stateAnimation, value: isLoading)
             .animation(InputBarLayout.stateAnimation, value: canSubmit)
         }
-        .buttonStyle(.plain)
-        .disabled(!canSubmit)
+        .buttonStyle(InteractiveButtonStyle(hoverScale: 1.07, pressedScale: 0.90))
+        .disabled(!canSubmit && !canCancel)
         .keyboardShortcut(.return, modifiers: .command)
-        .help(submitHelp)
+        .help(canCancel ? "Stop generation" : submitHelp)
+    }
+
+    private func handleActionButtonTap() {
+        if canCancel {
+            onCancel?()
+        } else {
+            handleSubmit()
+        }
     }
 
     private func handleSubmit() {

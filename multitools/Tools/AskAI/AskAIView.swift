@@ -3,21 +3,24 @@ import SwiftUI
 struct ChatMessageItem: Identifiable, Equatable {
     let id = UUID()
     let isUser: Bool
-    let text: String
+    var text: String
 }
 
 private enum AskAIDesign {
     static let messageSpacing: CGFloat = 14
-    static let bubbleCornerRadius: CGFloat = 12
-    static let bubbleHorizontalPadding: CGFloat = 12
-    static let bubbleVerticalPadding: CGFloat = 8
-    static let bubbleInset: CGFloat = 40
+    static let bubbleCornerRadius: CGFloat = 14
+    static let bubbleHorizontalPadding: CGFloat = 13
+    static let bubbleVerticalPadding: CGFloat = 9
+    static let bubbleInset: CGFloat = 36
 
-    static let headerIconSize: CGFloat = 13
-    static let headerButtonSize: CGFloat = 24
+    static let badgeSize: CGFloat = 24
+    static let badgeIconSize: CGFloat = 11
 
-    static let userBubbleColor = Color.accentColor
-    static let userBubbleTextColor = Color.white
+    static let userBubbleGradient = LinearGradient(
+        colors: [Color.accentColor, Color.accentColor.opacity(0.84)],
+        startPoint: .topLeading,
+        endPoint: .bottomTrailing
+    )
 
     static let bottomAnchor = "conversation-bottom"
 
@@ -28,7 +31,7 @@ private enum AskAIDesign {
 }
 
 struct AskAIView: View {
-    let explain: (String) async throws -> String
+    let explain: (String) -> AsyncThrowingStream<String, Error>
 
     @State private var messages: [ChatMessageItem] = [
         ChatMessageItem(
@@ -37,7 +40,8 @@ struct AskAIView: View {
         )
     ]
     @State private var inputText = ""
-    @State private var isProcessing = false
+    @State private var isAwaitingFirstToken = false
+    @State private var request = StreamTaskController()
 
     private var hasConversation: Bool {
         messages.count > 1
@@ -45,49 +49,50 @@ struct AskAIView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            TextInputSection(
-                text: $inputText,
-                placeholder: "Ask anything...",
-                isLoading: isProcessing,
-                submitHelp: "Send (Enter)",
-                onSubmit: {
-                    Task { await sendMessage() }
-                }
-            )
-            Divider()
-            
             conversation
-        }
-        .frame(width: PanelTokens.width)
-        .background(PanelTokens.background)
-        .animation(FeedbackTokens.resultAnimation, value: messages)
-        .animation(FeedbackTokens.resultAnimation, value: isProcessing)
-    }
 
-    private var header: some View {
-        HStack {
-            Text("Ask AI")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+            Divider()
+                .opacity(0.55)
 
-            Spacer()
+            VStack(spacing: 8) {
+                if hasConversation {
+                    HStack {
+                        Spacer(minLength: 0)
 
-            if hasConversation {
-                Button {
-                    messages.removeLast(messages.count - 1)
-                } label: {
-                    Image(systemName: "trash")
-                        .font(.system(size: AskAIDesign.headerIconSize, weight: .medium))
-                        .foregroundStyle(.secondary)
-                        .frame(width: AskAIDesign.headerButtonSize, height: AskAIDesign.headerButtonSize)
+                        Button {
+                            clearConversation()
+                        } label: {
+                            Label("Clear chat", systemImage: "trash")
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundStyle(.secondary)
+                                .padding(.horizontal, 9)
+                                .padding(.vertical, 4)
+                                .background(Capsule().fill(PanelTokens.hoverFill))
+                        }
+                        .buttonStyle(InteractiveButtonStyle(hoverScale: 1.03, pressedScale: 0.94))
+                        .transition(.opacity.combined(with: .scale(scale: 0.92)))
+                    }
                 }
-                .buttonStyle(.plain)
-                .help("Clear chat")
-                .transition(.opacity)
+
+                TextInputSection(
+                    text: $inputText,
+                    placeholder: "Ask anything...",
+                    isLoading: request.isRunning,
+                    submitHelp: "Send (Enter)",
+                    onCancel: { request.cancel() },
+                    onSubmit: { sendMessage() }
+                )
             }
+            .padding(.horizontal, PanelTokens.contentPadding)
+            .padding(.vertical, PanelTokens.sectionSpacing)
         }
-        .padding(.horizontal, PanelTokens.contentPadding)
-        .padding(.top, PanelTokens.topPadding)
+        .frame(minWidth: PanelTokens.minWidth, maxWidth: .infinity, maxHeight: .infinity)
+        .background(WindowBackdrop().ignoresSafeArea())
+        .animation(FeedbackTokens.resultAnimation, value: messages.count)
+        .animation(FeedbackTokens.resultAnimation, value: isAwaitingFirstToken)
+        .onDisappear {
+            request.cancel()
+        }
     }
 
     private var conversation: some View {
@@ -100,7 +105,7 @@ struct AskAIView: View {
                             .transition(AskAIDesign.messageTransition)
                     }
 
-                    if isProcessing {
+                    if isAwaitingFirstToken {
                         typingIndicator
                     }
 
@@ -111,8 +116,9 @@ struct AskAIView: View {
                 .padding(.horizontal, PanelTokens.contentPadding)
                 .padding(.vertical, AskAIDesign.messageSpacing)
             }
-            .onChange(of: messages) { scrollToBottom(proxy) }
-            .onChange(of: isProcessing) { scrollToBottom(proxy) }
+            .onChange(of: messages.count) { scrollToBottom(proxy) }
+            .onChange(of: messages.last?.text) { scrollToBottom(proxy, animated: false) }
+            .onChange(of: isAwaitingFirstToken) { scrollToBottom(proxy) }
             .onAppear { scrollToBottom(proxy, animated: false) }
         }
     }
@@ -121,31 +127,44 @@ struct AskAIView: View {
         HStack(alignment: .top, spacing: 10) {
             if message.isUser {
                 Spacer(minLength: AskAIDesign.bubbleInset)
-            }
 
-            if message.isUser {
                 Text(message.text)
                     .font(.system(size: PanelTokens.bodyFontSize))
-                    .foregroundStyle(AskAIDesign.userBubbleTextColor)
+                    .lineSpacing(2)
+                    .foregroundStyle(.white)
                     .padding(.horizontal, AskAIDesign.bubbleHorizontalPadding)
                     .padding(.vertical, AskAIDesign.bubbleVerticalPadding)
                     .background(
-                        AskAIDesign.userBubbleColor,
+                        AskAIDesign.userBubbleGradient,
                         in: RoundedRectangle(cornerRadius: AskAIDesign.bubbleCornerRadius, style: .continuous)
                     )
+                    .overlay {
+                        RoundedRectangle(cornerRadius: AskAIDesign.bubbleCornerRadius, style: .continuous)
+                            .strokeBorder(Color.white.opacity(0.18), lineWidth: 0.75)
+                    }
+                    .shadow(color: Color.accentColor.opacity(0.20), radius: 6, y: 2)
                     .textSelection(.enabled)
             } else {
+                Image(systemName: "sparkles")
+                    .font(.system(size: AskAIDesign.badgeIconSize, weight: .semibold))
+                    .foregroundStyle(Color.accentColor)
+                    .frame(width: AskAIDesign.badgeSize, height: AskAIDesign.badgeSize)
+                    .background(
+                        Circle()
+                            .fill(Color.accentColor.opacity(0.14))
+                    )
+                    .padding(.top, 2)
+
                 Text(message.text)
                     .font(.system(size: PanelTokens.bodyFontSize))
+                    .lineSpacing(3)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
 
                 CopyButton(text: message.text, help: "Copy message")
-            }
 
-            if !message.isUser {
-                Spacer(minLength: AskAIDesign.bubbleInset)
+                Spacer(minLength: AskAIDesign.bubbleInset * 0.4)
             }
         }
     }
@@ -161,6 +180,7 @@ struct AskAIView: View {
 
             Spacer(minLength: 0)
         }
+        .padding(.leading, AskAIDesign.badgeSize + 10)
         .transition(.opacity)
     }
 
@@ -175,20 +195,42 @@ struct AskAIView: View {
         }
     }
 
-    @MainActor
-    private func sendMessage() async {
+    private func clearConversation() {
+        request.cancel()
+        isAwaitingFirstToken = false
+        withAnimation(FeedbackTokens.resultAnimation) {
+            messages.removeLast(messages.count - 1)
+        }
+    }
+
+    private func sendMessage() {
         let text = inputText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, !isProcessing else { return }
+        guard !text.isEmpty, !request.isRunning else { return }
 
         messages.append(ChatMessageItem(isUser: true, text: text))
         inputText = ""
-        isProcessing = true
-        defer { isProcessing = false }
+        isAwaitingFirstToken = true
 
-        do {
-            messages.append(ChatMessageItem(isUser: false, text: try await explain(text)))
-        } catch {
-            messages.append(ChatMessageItem(isUser: false, text: "Error: \(error.localizedDescription)"))
+        request.run {
+            defer { isAwaitingFirstToken = false }
+
+            var assistantIndex: Int?
+            do {
+                for try await chunk in explain(text) {
+                    if let index = assistantIndex {
+                        messages[index].text += chunk
+                    } else {
+                        isAwaitingFirstToken = false
+                        messages.append(ChatMessageItem(isUser: false, text: chunk))
+                        assistantIndex = messages.count - 1
+                    }
+                }
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                isAwaitingFirstToken = false
+                messages.append(ChatMessageItem(isUser: false, text: "Error: \(error.localizedDescription)"))
+            }
         }
     }
 }

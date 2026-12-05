@@ -1,6 +1,7 @@
 import Foundation
 
-struct AISettings {
+struct AISettings: @unchecked Sendable {
+    static let defaultBaseURL = "http://127.0.0.1:11434"
     static let defaultModel = "gemma4:e2b-it-qat"
     static let defaultContextSize = 1024
     static let defaultMaxTokens = 256
@@ -9,7 +10,6 @@ struct AISettings {
     static let contextSizeRange = 512...8192
     static let maxTokensRange = 32...2048
     static let temperatureRange = 0.0...1.0
-
 
     enum KeepAlive: String, CaseIterable, Identifiable {
         case immediately = "0"
@@ -34,17 +34,31 @@ struct AISettings {
     }
 
     private enum Key {
+        static let baseURL = "ai.baseURL"
         static let model = "ai.model"
         static let contextSize = "ai.contextSize"
         static let maxTokens = "ai.maxTokens"
         static let temperature = "ai.temperature"
         static let keepAlive = "ai.keepAlive"
+        static let defaultTranslationLanguage = "ai.defaultTranslationLanguage"
     }
 
     private let defaults: UserDefaults
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
+    }
+
+    var baseURL: String {
+        get {
+            let stored = defaults.string(forKey: Key.baseURL)?
+                .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            return stored.isEmpty ? Self.defaultBaseURL : Self.normalizedBaseURL(stored)
+        }
+        nonmutating set {
+            let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            defaults.set(Self.normalizedBaseURL(trimmed), forKey: Key.baseURL)
+        }
     }
 
     var model: String {
@@ -98,6 +112,31 @@ struct AISettings {
         nonmutating set {
             defaults.set(newValue.rawValue, forKey: Key.keepAlive)
         }
+    }
+
+    var defaultTranslationLanguage: TranslationLanguage {
+        get {
+            defaults.string(forKey: Key.defaultTranslationLanguage)
+                .flatMap(TranslationLanguage.init(rawValue:)) ?? .default
+        }
+        nonmutating set {
+            defaults.set(newValue.rawValue, forKey: Key.defaultTranslationLanguage)
+        }
+    }
+
+    func resetDefaults() {
+        baseURL = Self.defaultBaseURL
+        model = Self.defaultModel
+        contextSize = Self.defaultContextSize
+        maxTokens = Self.defaultMaxTokens
+        temperature = Self.defaultTemperature
+        keepAlive = .defaultValue
+        defaultTranslationLanguage = .default
+    }
+
+    private static func normalizedBaseURL(_ raw: String) -> String {
+        guard !raw.isEmpty else { return "" }
+        return raw.hasSuffix("/") ? String(raw.dropLast()) : raw
     }
 
     private static func clamp(_ value: Int, to range: ClosedRange<Int>) -> Int {

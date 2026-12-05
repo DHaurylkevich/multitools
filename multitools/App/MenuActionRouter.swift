@@ -3,17 +3,20 @@ import SwiftUI
 @MainActor
 final class MenuActionRouter {
     private let aiService: AIService
+    private let aiSettings: AISettings
     private let windows: WindowCoordinator
     private let alerts: ModalAlertPresenter
     private let screenshotReader: ScreenshotTextReader
 
     init(
         aiService: AIService,
+        aiSettings: AISettings = AISettings(),
         windows: WindowCoordinator,
         alerts: ModalAlertPresenter,
         screenshotReader: ScreenshotTextReader
     ) {
         self.aiService = aiService
+        self.aiSettings = aiSettings
         self.windows = windows
         self.alerts = alerts
         self.screenshotReader = screenshotReader
@@ -22,7 +25,13 @@ final class MenuActionRouter {
     func open(_ action: AppAction) {
         switch action {
         case .translateText:
-            present(.translateText, content: TranslateView(translate: aiService.translate))
+            present(
+                .translateText,
+                content: TranslateView(
+                    translate: aiService.translate,
+                    initialLanguage: aiSettings.defaultTranslationLanguage
+                )
+            )
         case .askAI:
             present(.askAI, content: AskAIView(explain: aiService.explain))
         case .grammar:
@@ -56,7 +65,11 @@ final class MenuActionRouter {
                 present(
                     .translateText,
                     replaceExistingContent: true,
-                    content: TranslateView(translate: aiService.translate, initialText: text)
+                    content: TranslateView(
+                        translate: aiService.translate,
+                        initialText: text,
+                        initialLanguage: aiSettings.defaultTranslationLanguage
+                    )
                 )
             } catch ScreenshotTextError.cancelled {
             } catch {

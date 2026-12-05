@@ -1,8 +1,8 @@
 import Foundation
 
-protocol AIProviding {
-    func generate(
+protocol AIProviding: Sendable {
+    func stream(
         systemPrompt: String,
-        userPrompt: String,
-    ) async throws -> String
+        userPrompt: String
+    ) -> AsyncThrowingStream<String, Error>
 }
