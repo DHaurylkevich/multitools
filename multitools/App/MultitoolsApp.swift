@@ -11,12 +11,8 @@ struct MultitoolsApp: App {
     init() {
         let aiSettings = AISettings()
         let menuSettings = MenuSettings()
-        let aiProvider = AIProviderFactory.makeProvider(
-            kind: aiSettings.default,
-            settings: aiSettings
-        )
+        let aiProvider = SwitchingAIProvider(settings: aiSettings)
         let aiService = AIService(aiProvider: aiProvider)
-
         let router = MenuActionRouter(
             aiService: aiService,
             aiSettings: aiSettings,
@@ -52,7 +48,7 @@ struct MultitoolsApp: App {
                 aiSettings: aiSettings,
                 menuSettings: menuSettings,
                 hotKeyService: hotKeyService,
-                ollamaProvider: aiProvider,
+                provider: aiProvider,
                 onOpenRadialMenu: {
                     radialController.show()
                 }

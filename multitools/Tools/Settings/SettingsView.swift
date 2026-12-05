@@ -28,11 +28,12 @@ struct SettingsView: View {
     private let aiSettings: AISettings
     @Bindable private var menuSettings: MenuSettings
     private let hotKeyService: HotKeyService?
-    private let ollamaProvider: OllamaProvider
+    private let provider: any AIProviding
     private let onOpenRadialMenu: () -> Void
 
     @State private var selectedSection: SettingsSection? = .menu
 
+    @State private var providerKind: AIProviderKind
     @State private var baseURL: String
     @State private var model: String
     @State private var contextSize: Int
@@ -48,15 +49,16 @@ struct SettingsView: View {
         aiSettings: AISettings = AISettings(),
         menuSettings: MenuSettings = MenuSettings(),
         hotKeyService: HotKeyService? = nil,
-        ollamaProvider: OllamaProvider = OllamaProvider(),
+        provider: any AIProviding = OllamaProvider(),
         onOpenRadialMenu: @escaping () -> Void = {}
     ) {
         self.aiSettings = aiSettings
         self.menuSettings = menuSettings
         self.hotKeyService = hotKeyService
-        self.ollamaProvider = ollamaProvider
+        self.provider = provider
         self.onOpenRadialMenu = onOpenRadialMenu
 
+        self._providerKind = State(initialValue: aiSettings.selectedProvider)
         self._baseURL = State(initialValue: aiSettings.baseURL)
         self._model = State(initialValue: aiSettings.model)
         self._contextSize = State(initialValue: aiSettings.contextSize)
@@ -270,95 +272,121 @@ struct SettingsView: View {
 
     private var aiSettingsView: some View {
         Form {
-            Section("Ollama server & model") {
-                HStack(spacing: 8) {
-                    connectionBadge
-                    Spacer()
-                    Button {
-                        Task { await refreshConnection() }
-                    } label: {
-                        Label("Refresh", systemImage: "arrow.clockwise")
-                    }
-                    .disabled(connectionState == .checking)
-                }
-
-                TextField("Server URL", text: $baseURL, prompt: Text(AISettings.defaultBaseURL))
-                    .onChange(of: baseURL) {
-                        aiSettings.baseURL = baseURL
-                    }
-                    .onSubmit {
-                        Task { await refreshConnection() }
-                    }
-
-                if case .connected(let models) = connectionState, !models.isEmpty {
-                    Picker("Installed models", selection: Binding(
-                        get: { models.contains(model) ? model : "" },
-                        set: { selected in
-                            guard !selected.isEmpty else { return }
-                            model = selected
-                            aiSettings.model = selected
+            Section("Provider") {
+                Picker("AI provider", selection: $providerKind) {
+                    ForEach(AIProviderKind.allCases) { kind in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Label(kind.title, systemImage: kind.icon)
+                            Text(kind.subtitle)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
                         }
-                    )) {
-                        if !models.contains(model) {
-                            Text("Custom (\(model))").tag("")
-                        }
-                        ForEach(models, id: \.self) { name in
-                            Text(name).tag(name)
-                        }
+                        .tag(kind)
                     }
                 }
+                .pickerStyle(.radioGroup)
+                .onChange(of: providerKind) {
+                    aiSettings.selectedProvider = providerKind
+                    memoryActionStatus = nil
+                    Task { await refreshConnection() }
+                }
 
-                TextField("Model name", text: $model, prompt: Text(AISettings.defaultModel))
-                    .onChange(of: model) {
-                        aiSettings.model = model
-                    }
+                Text("The selected provider is used for the next request, including already open tools.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
 
-            Section("Memory & lifecycle") {
-                Stepper(
-                    "Context window: \(contextSize) tokens",
-                    value: $contextSize,
-                    in: AISettings.contextSizeRange,
-                    step: 512
-                )
-                .onChange(of: contextSize) {
-                    aiSettings.contextSize = contextSize
-                }
-
-                Picker("Free memory", selection: $keepAlive) {
-                    ForEach(AISettings.KeepAlive.allCases) { option in
-                        Text(option.title).tag(option)
-                    }
-                }
-                .onChange(of: keepAlive) {
-                    aiSettings.keepAlive = keepAlive
-                }
-
-                HStack(spacing: 8) {
-                    Button("Warm Up Model") {
-                        Task {
-                            memoryActionStatus = "Loading…"
-                            await ollamaProvider.preload()
-                            memoryActionStatus = "Model warmed up"
-                        }
-                    }
-
-                    Button("Unload from RAM") {
-                        Task {
-                            memoryActionStatus = "Unloading…"
-                            await ollamaProvider.unload()
-                            memoryActionStatus = "Unloaded"
-                        }
-                    }
-
-                    if let memoryActionStatus {
+            if providerKind == .ollama {
+                Section("Ollama server & model") {
+                    HStack(spacing: 8) {
+                        connectionBadge
                         Spacer()
-                        Text(memoryActionStatus)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                        Button {
+                            Task { await refreshConnection() }
+                        } label: {
+                            Label("Refresh", systemImage: "arrow.clockwise")
+                        }
+                        .disabled(connectionState == .checking)
+                    }
+
+                    TextField("Server URL", text: $baseURL, prompt: Text(AISettings.defaultBaseURL))
+                        .onChange(of: baseURL) {
+                            aiSettings.baseURL = baseURL
+                        }
+                        .onSubmit {
+                            Task { await refreshConnection() }
+                        }
+
+                    if case .connected(let models) = connectionState, !models.isEmpty {
+                        Picker("Installed models", selection: Binding(
+                            get: { models.contains(model) ? model : "" },
+                            set: { selected in
+                                guard !selected.isEmpty else { return }
+                                model = selected
+                                aiSettings.model = selected
+                            }
+                        )) {
+                            if !models.contains(model) {
+                                Text("Custom (\(model))").tag("")
+                            }
+                            ForEach(models, id: \.self) { name in
+                                Text(name).tag(name)
+                            }
+                        }
+                    }
+
+                    TextField("Model name", text: $model, prompt: Text(AISettings.defaultModel))
+                        .onChange(of: model) {
+                            aiSettings.model = model
+                        }
+                }
+
+                Section("Memory & lifecycle") {
+                    Stepper(
+                        "Context window: \(contextSize) tokens",
+                        value: $contextSize,
+                        in: AISettings.contextSizeRange,
+                        step: 512
+                    )
+                    .onChange(of: contextSize) {
+                        aiSettings.contextSize = contextSize
+                    }
+
+                    Picker("Free memory", selection: $keepAlive) {
+                        ForEach(AISettings.KeepAlive.allCases) { option in
+                            Text(option.title).tag(option)
+                        }
+                    }
+                    .onChange(of: keepAlive) {
+                        aiSettings.keepAlive = keepAlive
+                    }
+
+                    HStack(spacing: 8) {
+                        Button("Warm Up Model") {
+                            Task {
+                                memoryActionStatus = "Loading…"
+                                await provider.preload()
+                                memoryActionStatus = "Model warmed up"
+                            }
+                        }
+
+                        Button("Unload from RAM") {
+                            Task {
+                                memoryActionStatus = "Unloading…"
+                                await provider.unload()
+                                memoryActionStatus = "Unloaded"
+                            }
+                        }
+
+                        if let memoryActionStatus {
+                            Spacer()
+                            Text(memoryActionStatus)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
                     }
                 }
-            }
+                }
 
             Section("Generation & defaults") {
                 Stepper(
@@ -476,9 +504,14 @@ struct SettingsView: View {
     }
 
     private func refreshConnection() async {
+        guard providerKind == .ollama else {
+            connectionState = .idle
+            return
+        }
+
         connectionState = .checking
         do {
-            let models = try await ollamaProvider.fetchAvailableModels()
+            let models = try await provider.fetchAvailableModels()
             connectionState = .connected(models)
         } catch {
             connectionState = .failed("Ollama unreachable")
@@ -493,6 +526,7 @@ struct SettingsView: View {
         maxTokens = aiSettings.maxTokens
         temperature = aiSettings.temperature
         keepAlive = aiSettings.keepAlive
+        providerKind = aiSettings.selectedProvider
         defaultLanguage = aiSettings.defaultTranslationLanguage
         memoryActionStatus = nil
         Task { await refreshConnection() }

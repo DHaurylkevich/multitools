@@ -41,6 +41,7 @@ struct AISettings: @unchecked Sendable {
         static let maxTokens = "ai.maxTokens"
         static let temperature = "ai.temperature"
         static let keepAlive = "ai.keepAlive"
+        static let selectedProvider = "ai.selectedProvider"
         static let defaultTranslationLanguage = "ai.defaultTranslationLanguage"
     }
 
@@ -132,7 +133,18 @@ struct AISettings: @unchecked Sendable {
         maxTokens = Self.defaultMaxTokens
         temperature = Self.defaultTemperature
         keepAlive = .defaultValue
+        selectedProvider = Self.defaultAiProvider
         defaultTranslationLanguage = .default
+    }
+    
+    var selectedProvider: AIProviderKind {
+        get {
+            defaults.string(forKey: Key.selectedProvider)
+                .flatMap(AIProviderKind.init(rawValue:)) ?? Self.defaultAiProvider
+        }
+        nonmutating set {
+            defaults.set(newValue.rawValue, forKey: Key.selectedProvider)
+        }
     }
 
     private static func normalizedBaseURL(_ raw: String) -> String {
