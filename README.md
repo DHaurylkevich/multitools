@@ -8,7 +8,8 @@
 - macOS 15.6+
 - Xcode со Swift 5
 - Ollama на `http://127.0.0.1:11434` для локального AI-провайдера
-  (модель по умолчанию — `gemma4:e2b-it-qat`)
+  (модель по умолчанию — `gemma4:e2b-it-qat`) или API-ключ OpenAI,
+  Anthropic или Google для удалённого провайдера
 - Разрешение Screen Recording для перевода текста со скриншота
 
 ## Структура
@@ -31,7 +32,7 @@ multitools/
 │   │   ├── AlertPresenter.swift
 │   │   └── RadialMenu/          радиальное меню и его настройки
 │   ├── Services/
-│   │   ├── AI/                  AIService, AISettings, AIProviderFactory, Ollama
+│   │   ├── AI/                  AIService, AISettings, AIProviderFactory, Ollama, API
 │   │   ├── ScreenCapture/       захват области и OCR
 │   │   └── System/              буфер обмена, хоткей, разрешение экрана
 │   └── UI/
@@ -61,20 +62,33 @@ multitools/
 
 ## AI-провайдеры
 
-- `AIProviderKind` — `.ollama` (локальный сервер) и `.api` (удалённый провайдер).
+- `AIProviderKind` — `.ollama` (локальный сервер), `.openAI`, `.claude` и `.gemini`
+  (удалённые API).
 - Выбранный провайдер хранится в `AISettings.selectedProvider`
   (ключ `ai.selectedProvider` в `UserDefaults`) и выбирается в
-  **Settings → AI & Ollama → Provider**.
+  **Settings → AI Providers**.
 - `AIProviderFactory` — единственное место, где `AIProviderKind` превращается
   в конкретную реализацию `AIProviding`.
 - `SwitchingAIProvider` заново запрашивает провайдера из фабрики на каждый стрим,
   прогрев и выгрузку. Поэтому переключение в настройках сразу действует на уже
   открытые окна инструментов.
+- `OllamaProvider` работает с `/api/chat`. `APIProvider` — один актор с тремя
+  форматами запросов:
+  - `.openAI` — `POST /chat/completions`, заголовок `Authorization: Bearer`;
+  - `.claude` — `POST /messages` с `x-api-key` и `anthropic-version`;
+  - `.gemini` — `POST /models/<model>:streamGenerateContent?alt=sse`
+    с `x-goog-api-key`.
+
+  Все три читают поток SSE и отдают только текст ответа.
+- У каждого удалённого провайдера свои базовый URL, модель и ключ. URL и модель
+  лежат в `UserDefaults` (`ai.api.<kind>.baseURL`, `ai.api.<kind>.model`),
+  ключ — в macOS Keychain (service `Polorix.multitools.ai`).
+- Общие параметры генерации (`temperature`, `maxTokens`) используются всеми
+  провайдерами; контекст, keep-alive и прогрев модели относятся только к Ollama.
 - Секции Ollama (адрес сервера, модели, память и lifecycle) показываются в настройках
-  только при выбранном `.ollama`.
-- Сейчас кейс `.api` в `AIProviderFactory` возвращает `OllamaProvider` как заглушку.
-  Чтобы подключить реальный API, реализуйте `AIProviding` и верните его из этого кейса —
-  UI и переключение менять не нужно.
+  только при выбранном `.ollama`. Для остальных показываются адрес, ключ, модель
+  и кнопка **Test Connection**, которая читает список моделей через `/models`.
+- Старое значение `api` в `ai.selectedProvider` считается выбранным OpenAI.
 
 ## Как добавить инструмент
 

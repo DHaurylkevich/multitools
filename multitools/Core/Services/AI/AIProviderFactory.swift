@@ -1,27 +1,33 @@
 enum AIProviderKind: String, CaseIterable, Identifiable, Sendable {
     case ollama
-    case api
+    case openAI
+    case claude
+    case gemini
 
     var id: String { rawValue }
-    
+
     var title: String {
-            switch self {
-            case .ollama: return "Ollama (Local)"
-            case .api: return "External API"
-            }
+        switch self {
+        case .ollama: return "Ollama (Local)"
+        case .openAI: return "OpenAI (GPT)"
+        case .claude: return "Anthropic (Claude)"
+        case .gemini: return "Google (Gemini)"
         }
+    }
 
     var subtitle: String {
         switch self {
         case .ollama: return "Run models locally on this Mac"
-        case .api: return "Connect to a remote AI API"
+        case .openAI: return "OpenAI API with your own key"
+        case .claude: return "Anthropic Messages API with your own key"
+        case .gemini: return "Google Gemini API with your own key"
         }
     }
 
     var icon: String {
         switch self {
         case .ollama: return "desktopcomputer"
-        case .api: return "cloud"
+        case .openAI, .claude, .gemini: return "cloud"
         }
     }
 }
@@ -31,8 +37,12 @@ enum AIProviderFactory {
         switch kind {
         case .ollama:
             return OllamaProvider(settings: settings)
-        case .api:
-            return OllamaProvider(settings: settings)
+        case .openAI:
+            return APIProvider(format: .openAI, settings: settings)
+        case .claude:
+            return APIProvider(format: .anthropic, settings: settings)
+        case .gemini:
+            return APIProvider(format: .gemini, settings: settings)
         }
     }
 }

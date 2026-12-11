@@ -8,6 +8,24 @@ struct AISettings: @unchecked Sendable {
     static let defaultTemperature = 0.1
     static let defaultAiProvider = AIProviderKind.ollama
 
+    static func defaultAPIBaseURL(for kind: AIProviderKind) -> String {
+        switch kind {
+        case .ollama: return defaultBaseURL
+        case .openAI: return "https://api.openai.com/v1"
+        case .claude: return "https://api.anthropic.com/v1"
+        case .gemini: return "https://generativelanguage.googleapis.com/v1beta"
+        }
+    }
+
+    static func defaultAPIModel(for kind: AIProviderKind) -> String {
+        switch kind {
+        case .ollama: return defaultModel
+        case .openAI: return "gpt-4o-mini"
+        case .claude: return "claude-sonnet-4-20250514"
+        case .gemini: return "gemini-2.0-flash"
+        }
+    }
+
     static let contextSizeRange = 512...8192
     static let maxTokensRange = 32...2048
     static let temperatureRange = 0.0...1.0
@@ -43,6 +61,18 @@ struct AISettings: @unchecked Sendable {
         static let keepAlive = "ai.keepAlive"
         static let selectedProvider = "ai.selectedProvider"
         static let defaultTranslationLanguage = "ai.defaultTranslationLanguage"
+
+        static func apiBaseURL(for kind: AIProviderKind) -> String {
+            "ai.api.\(kind.rawValue).baseURL"
+        }
+
+        static func apiModel(for kind: AIProviderKind) -> String {
+            "ai.api.\(kind.rawValue).model"
+        }
+
+        static func apiKeyAccount(for kind: AIProviderKind) -> String {
+            "apiKey.\(kind.rawValue)"
+        }
     }
 
     private let defaults: UserDefaults
@@ -139,12 +169,43 @@ struct AISettings: @unchecked Sendable {
     
     var selectedProvider: AIProviderKind {
         get {
-            defaults.string(forKey: Key.selectedProvider)
-                .flatMap(AIProviderKind.init(rawValue:)) ?? Self.defaultAiProvider
+            let stored = defaults.string(forKey: Key.selectedProvider)
+            // Ранее удалённый провайдер сохранял значение "api".
+            if stored == "api" { return .openAI }
+            return stored.flatMap(AIProviderKind.init(rawValue:)) ?? Self.defaultAiProvider
         }
         nonmutating set {
             defaults.set(newValue.rawValue, forKey: Key.selectedProvider)
         }
+    }
+
+    func apiBaseURL(for kind: AIProviderKind) -> String {
+        let stored = defaults.string(forKey: Key.apiBaseURL(for: kind))?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return stored.isEmpty ? Self.defaultAPIBaseURL(for: kind) : Self.normalizedBaseURL(stored)
+    }
+
+    func setAPIBaseURL(_ value: String, for kind: AIProviderKind) {
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        defaults.set(Self.normalizedBaseURL(trimmed), forKey: Key.apiBaseURL(for: kind))
+    }
+
+    func apiModel(for kind: AIProviderKind) -> String {
+        let stored = defaults.string(forKey: Key.apiModel(for: kind)) ?? ""
+        return stored.isEmpty ? Self.defaultAPIModel(for: kind) : stored
+    }
+
+    func setAPIModel(_ value: String, for kind: AIProviderKind) {
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        defaults.set(trimmed, forKey: Key.apiModel(for: kind))
+    }
+
+    func apiKey(for kind: AIProviderKind) -> String {
+        APIKeyStore.read(account: Key.apiKeyAccount(for: kind))
+    }
+
+    func setAPIKey(_ value: String, for kind: AIProviderKind) {
+        APIKeyStore.write(value, account: Key.apiKeyAccount(for: kind))
     }
 
     private static func normalizedBaseURL(_ raw: String) -> String {
